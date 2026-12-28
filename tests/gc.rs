@@ -456,3 +456,41 @@ async fn drain_compaction_folds_pending_segments_and_gc_folds_it() {
     })
     .await;
 }
+
+/// Runs that build nothing new republish paths a compaction already holds.
+/// Folding those yields the same segment again, which must stay served.
+#[tokio::test]
+async fn compaction_that_adds_nothing_keeps_every_path() {
+    timed(async {
+        let (fake, sim) = setup().await;
+        let paths: Vec<SimPath> = (0..5u64)
+            .map(|i| SimPath::new(&format!("p{i}"), 10 + i, 50_000))
+            .collect();
+        let refs: Vec<&SimPath> = paths.iter().collect();
+        for p in &paths {
+            sim.push(ROOT, &[p], &[p]).await;
+        }
+        let compact = async |now| {
+            let snapshot = sim.snapshot().await;
+            snapshot
+                .maybe_compact(ROOT, now, 0.0)
+                .await
+                .unwrap()
+                .expect("elected")
+        };
+        compact(T0 + 200).await;
+        let merged = sim.snapshot().await.view.roots[ROOT].clone();
+
+        fake.set_clock(T0 + 400);
+        for pair in paths.windows(2) {
+            sim.push(ROOT, &[], &[&pair[0], &pair[1]]).await;
+        }
+        compact(T0 + 600).await;
+        assert_eq!(sim.snapshot().await.view.roots[ROOT], merged);
+        sim.assert_readable(&refs).await;
+
+        sim.run_gc(GcPolicy::default(), T0 + 3 * HOUR).await;
+        sim.assert_readable(&refs).await;
+    })
+    .await;
+}

@@ -66,8 +66,12 @@ module segments {
     val done = if (gh == 0) Set() else st.gheads.get(gh).folded
     val ws   = st.wheads.keys().filter(h => (st.wheads.get(h).visible or not(onlyVisible))
                                         and st.wheads.get(h).base >= epoch - 1 and not(done.contains(h)))
+    // Content-named segments repeat, which the fresh ids here never do: a
+    // compaction that adds nothing gets one of its inputs back as `added`.
+    // So what a compaction added is never excluded.
+    val kept = ws.filter(h => st.wheads.get(h).replaces != Set()).map(h => st.wheads.get(h).added).flatten()
     val segs = base.union(ws.map(h => st.wheads.get(h).added).flatten())
-                   .exclude(ws.map(h => st.wheads.get(h).replaces).flatten())
+                   .exclude(ws.map(h => st.wheads.get(h).replaces).flatten().exclude(kept))
     { epoch: epoch, ghead: gh, wheads: ws, segs: segs, packs: packsOf(st, segs), paths: pathsOf(st, segs) }
   }
 

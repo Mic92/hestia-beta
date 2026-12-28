@@ -366,10 +366,17 @@ impl Snapshot {
             .map(|((_, s), t)| (&s.meta, t))
             .collect();
         let (sealed, _) = segment::merge(&inputs, segment::in_place)?;
+        let added = put_segment(&self.backend, &sealed).await?;
         let record = CompactionRecord {
             root: root.to_owned(),
-            added: put_segment(&self.backend, &sealed).await?,
-            replaces: pending.iter().map(|(_, s)| s.digest).collect(),
+            added,
+            // Not itself: merging nothing new reproduces an input, and
+            // readers that hide every replaced segment would lose it.
+            replaces: pending
+                .iter()
+                .map(|(_, s)| s.digest)
+                .filter(|d| *d != added)
+                .collect(),
             subsumes: pending.iter().map(|(n, _)| (*n).to_owned()).collect(),
             time: now,
         };

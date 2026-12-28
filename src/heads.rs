@@ -372,6 +372,15 @@ impl View {
             }
             used.push(((*n).to_owned(), seg));
         }
+        // Segments are named by content, so folding heads that add nothing to
+        // a segment yields that same segment: `added` is then also in
+        // `replaces`, its own or a concurrent compaction's. What a live
+        // compaction added carries all it replaced and always stays.
+        for (n, _) in &heads {
+            if let Some(c) = compactions.get(*n) {
+                replaced.remove(&(c.root.as_str(), c.added));
+            }
+        }
         for (name, segs) in &mut roots {
             let mut seen = BTreeSet::new();
             segs.retain(|s| !replaced.contains(&(name.as_str(), *s)) && seen.insert(*s));
@@ -604,6 +613,35 @@ mod tests {
             used,
             BTreeSet::from([h_prev.as_str(), h_dev.as_str(), cn.as_str()])
         );
+    }
+
+    /// Folding heads that repeat what a segment already holds reproduces
+    /// that segment, digest included.
+    #[test]
+    fn compaction_into_its_own_input_keeps_it() {
+        let g = gc(5, &[("main", 10)], &[]);
+        let h1 = drain(5, "main", 11);
+        let named =
+            |c: &CompactionRecord| c.head_name(5, &Signed::unsigned(c.encode())).to_string();
+        let own = crec("main", 30, &[30, 11], &[&h1]);
+        let own_name = named(&own);
+        let v = View::compute(
+            [h1.as_str(), own_name.as_str()],
+            Some(&g),
+            &HashMap::from([(own_name.clone(), own.clone())]),
+        );
+        assert_eq!(segs(&v, "main"), BTreeSet::from([d(10), d(30)]));
+
+        // Two concurrent ones, each replacing what the other added.
+        let other = crec("main", 31, &[30], &[]);
+        let own = crec("main", 30, &[31, 11], &[&h1]);
+        let (own_name, other_name) = (named(&own), named(&other));
+        let v = View::compute(
+            [h1.as_str(), own_name.as_str(), other_name.as_str()],
+            Some(&g),
+            &HashMap::from([(own_name.clone(), own), (other_name.clone(), other)]),
+        );
+        assert_eq!(segs(&v, "main"), BTreeSet::from([d(10), d(30), d(31)]));
     }
 
     #[test]

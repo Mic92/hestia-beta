@@ -72,6 +72,14 @@ inputs:
       fetching.
     required: false
     default: "false"
+  branch:
+    description: >
+      Branch part of this job's root (`<branch>-<system>`) instead of
+      `$GITHUB_REF_NAME`, for a second repository pushing into a store
+      another one already keys by branch: its own name keeps the two
+      repositories' roots, and so their GC, apart.
+    required: false
+    default: ""
   oci:
     description: >
       `<registry>/<repository>` (e.g. `ghcr.io/OWNER/REPO/hestia`) to

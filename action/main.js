@@ -379,6 +379,10 @@ function serveFlags() {
   if (getInput('no-closure') === 'true') {
     flags.push('--no-closure');
   }
+  const branch = getInput('branch');
+  if (branch) {
+    flags.push('--branch', branch);
+  }
   if (readOnly()) {
     flags.push('--read-only');
   }
